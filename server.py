@@ -33,21 +33,27 @@ def run_tcp_server(host: str, port: int) -> None:
                 continue
 
             logging.info("TCP client connected: %s", addr)
+            conn.settimeout(3.0)
+
             with conn:
                 while True:
                     try:
-                        data = tcp_recv(conn, 4096)
+                        payload = tcp_recv(conn)
                     except socket.timeout:
-                        logging.debug("recv() timeout from %s", addr)
+                        logging.debug("tcp_recv() timeout from %s", addr)
                         continue
-
-                    if not data:
+                    except ConnectionError:
                         logging.info("TCP client disconnected: %s", addr)
                         break
+                    except Exception as e:
+                        logging.warning("TCP protocol error from %s: %s", addr, e)
+                        break
 
-                    logging.info("TCP RX from %s: %r", addr, data)
-                    tcp_send(conn, b"OK(TCP): " + data)
-                    logging.info("TCP TX to %s: %r", addr, b"OK(TCP): " + data)
+                    logging.info("TCP RX frame from %s: %r", addr, payload)
+
+                    resp = b"OK(TCP): " + payload
+                    tcp_send(conn, resp)
+                    logging.info("TCP TX frame to %s: %r", addr, resp)
 
 
 def make_udp_server_socket(host: str, port: int, timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:

@@ -24,17 +24,17 @@ def run_tcp_client(host: str, port: int, message: str) -> None:
         s.connect((host, port))
         logging.info("Connected")
 
-        data = message.encode("utf-8")
-        tcp_send(s, data)
-        logging.info("TCP TX: %r", data)
+        payload = message.encode("utf-8")
+        tcp_send(s, payload)
+        logging.info("TCP TX frame payload: %r", payload)
 
         try:
-            resp = tcp_recv(s, 4096)
+            resp = tcp_recv(s)
         except socket.timeout:
             logging.warning("TCP timeout waiting for response (3s)")
             return
 
-        logging.info("TCP RX: %r", resp)
+        logging.info("TCP RX frame payload: %r", resp)
 
 
 def make_udp_client_socket(timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:
