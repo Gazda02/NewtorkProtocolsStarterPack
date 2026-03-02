@@ -1,0 +1,84 @@
+import argparse
+import logging
+import socket
+
+from protocols import (
+    setup_logging,
+    tcp_recv,
+    tcp_send,
+    udp_recv,
+    udp_send,
+    DEFAULT_TIMEOUT_S,
+)
+
+
+def make_tcp_client_socket(timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.settimeout(timeout_s)
+    return s
+
+
+def run_tcp_client(host: str, port: int, message: str) -> None:
+    with make_tcp_client_socket() as s:
+        logging.info("Connecting TCP/IPv4 to %s:%d", host, port)
+        s.connect((host, port))
+        logging.info("Connected")
+
+        data = message.encode("utf-8")
+        tcp_send(s, data)
+        logging.info("TCP TX: %r", data)
+
+        try:
+            resp = tcp_recv(s, 4096)
+        except socket.timeout:
+            logging.warning("TCP timeout waiting for response (3s)")
+            return
+
+        logging.info("TCP RX: %r", resp)
+
+
+def make_udp_client_socket(timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(timeout_s)
+    return s
+
+
+def run_udp_client(host: str, port: int, message: str) -> None:
+    with make_udp_client_socket() as s:
+        server = (host, port)
+        data = message.encode("utf-8")
+
+        udp_send(s, server, data)
+        logging.info("UDP TX to %s: %r", server, data)
+
+        try:
+            resp, addr = udp_recv(s)
+        except socket.timeout:
+            logging.warning("UDP timeout waiting for response (3s)")
+            return
+
+        logging.info("UDP RX from %s: %r", addr, resp)
+
+
+def parse_args():
+    ap = argparse.ArgumentParser(description="Client: TCP/UDP over IPv4")
+    ap.add_argument("--mode", choices=["tcp", "udp"], required=True)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, required=True)
+    ap.add_argument("--message", default="hello")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    return ap.parse_args()
+
+
+def main():
+    args = parse_args()
+    setup_logging(args.verbose)
+
+    if args.mode == "tcp":
+        run_tcp_client(args.host, args.port, args.message)
+    else:
+        run_udp_client(args.host, args.port, args.message)
+
+
+if __name__ == "__main__":
+    main()
