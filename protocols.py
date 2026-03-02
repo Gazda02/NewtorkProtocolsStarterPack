@@ -1,6 +1,7 @@
 import logging
 import socket
 import struct
+from typing import Union
 
 
 DEFAULT_TIMEOUT_S = 3.0
@@ -9,7 +10,9 @@ BUF_SIZE = 65535
 
 TCP_LEN_FMT = "!I"
 TCP_LEN_SIZE = struct.calcsize(TCP_LEN_FMT)
-TCP_MAX_FRAME = 10_000_000
+TCP_MAX_FRAME = 10_000_000  # zabezpieczenie (10 MB)
+
+Addr = Union[tuple[str, int], tuple[str, int, int, int]]  # (host,port) lub pełny IPv6 tuple
 
 
 def setup_logging(verbose: bool) -> None:
@@ -18,6 +21,18 @@ def setup_logging(verbose: bool) -> None:
         level=level,
         format="%(asctime)s %(levelname)s %(message)s",
     )
+
+
+def get_af(ipv6: bool) -> int:
+    return socket.AF_INET6 if ipv6 else socket.AF_INET
+
+
+def default_bind_host(ipv6: bool) -> str:
+    return "::" if ipv6 else "0.0.0.0"
+
+
+def default_connect_host(ipv6: bool) -> str:
+    return "::1" if ipv6 else "127.0.0.1"
 
 
 def recv_exact(sock: socket.socket, n: int) -> bytes:

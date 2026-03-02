@@ -4,6 +4,8 @@ import socket
 
 from protocols import (
     setup_logging,
+    get_af,
+    default_bind_host,
     tcp_recv,
     tcp_send,
     udp_recv,
@@ -12,18 +14,22 @@ from protocols import (
 )
 
 
-def make_tcp_server_socket(host: str, port: int, timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+def make_tcp_server_socket(host: str, port: int, ipv6: bool, timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:
+    s = socket.socket(get_af(ipv6), socket.SOCK_STREAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.settimeout(timeout_s)
+
+    if ipv6:
+       s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+
     s.bind((host, port))
     s.listen(10)
     return s
 
 
-def run_tcp_server(host: str, port: int) -> None:
-    with make_tcp_server_socket(host, port) as s:
-        logging.info("TCP/IPv4 server listening on %s:%d", host, port)
+def run_tcp_server(host: str, port: int, ipv6: bool) -> None:
+    with make_tcp_server_socket(host, port, ipv6=ipv6) as s:
+        logging.info("TCP server listening on %s:%d (ipv6=%s)", host, port, ipv6)
 
         while True:
             try:
@@ -56,16 +62,16 @@ def run_tcp_server(host: str, port: int) -> None:
                     logging.info("TCP TX frame to %s: %r", addr, resp)
 
 
-def make_udp_server_socket(host: str, port: int, timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+def make_udp_server_socket(host: str, port: int, ipv6: bool, timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:
+    s = socket.socket(get_af(ipv6), socket.SOCK_DGRAM)
     s.settimeout(timeout_s)
     s.bind((host, port))
     return s
 
 
-def run_udp_server(host: str, port: int) -> None:
-    with make_udp_server_socket(host, port) as s:
-        logging.info("UDP/IPv4 server listening on %s:%d", host, port)
+def run_udp_server(host: str, port: int, ipv6: bool) -> None:
+    with make_udp_server_socket(host, port, ipv6=ipv6) as s:
+        logging.info("UDP server listening on %s:%d (ipv6=%s)", host, port, ipv6)
 
         while True:
             try:
@@ -81,9 +87,10 @@ def run_udp_server(host: str, port: int) -> None:
 
 
 def parse_args():
-    ap = argparse.ArgumentParser(description="Server: TCP/UDP over IPv4")
+    ap = argparse.ArgumentParser(description="Server: TCP/UDP over IPv4/IPv6 (TCP has framing)")
     ap.add_argument("--mode", choices=["tcp", "udp"], required=True)
-    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--ipv6", action="store_true", help="Use IPv6 (AF_INET6)")
+    ap.add_argument("--host", default=None)
     ap.add_argument("--port", type=int, required=True)
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap.parse_args()
@@ -93,10 +100,13 @@ def main():
     args = parse_args()
     setup_logging(args.verbose)
 
+    if args.host is None:
+        args.host = default_bind_host(args.ipv6)
+
     if args.mode == "tcp":
-        run_tcp_server(args.host, args.port)
+        run_tcp_server(args.host, args.port, args.ipv6)
     else:
-        run_udp_server(args.host, args.port)
+        run_udp_server(args.host, args.port, args.ipv6)
 
 
 if __name__ == "__main__":
