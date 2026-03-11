@@ -4,7 +4,6 @@ import socket
 
 from protocols import (
     setup_logging,
-    get_af,
     default_connect_host,
     tcp_recv,
     tcp_send,
@@ -14,15 +13,15 @@ from protocols import (
 )
 
 
-def make_tcp_client_socket(ipv6: bool, timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:
-    s = socket.socket(get_af(ipv6), socket.SOCK_STREAM)
+def make_tcp_client_socket(timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     s.settimeout(timeout_s)
     return s
 
 
-def run_tcp_client(host: str, port: int, ipv6: bool, message: str) -> None:
-    with make_tcp_client_socket(ipv6=ipv6) as s:
-        logging.info("Connecting TCP to %s:%d (ipv6=%s)", host, port, ipv6)
+def run_tcp_client(host: str, port: int, message: str) -> None:
+    with make_tcp_client_socket() as s:
+        logging.info("Connecting TCP to %s:%d", host, port)
         s.connect((host, port))
         logging.info("Connected")
 
@@ -39,14 +38,14 @@ def run_tcp_client(host: str, port: int, ipv6: bool, message: str) -> None:
         logging.info("TCP RX frame payload: %r", resp)
 
 
-def make_udp_client_socket(ipv6: bool, timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:
-    s = socket.socket(get_af(ipv6), socket.SOCK_DGRAM)
+def make_udp_client_socket(timeout_s: float = DEFAULT_TIMEOUT_S) -> socket.socket:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(timeout_s)
     return s
 
 
-def run_udp_client(host: str, port: int, ipv6: bool, message: str) -> None:
-    with make_udp_client_socket(ipv6=ipv6) as s:
+def run_udp_client(host: str, port: int, message: str) -> None:
+    with make_udp_client_socket() as s:
         server = (host, port)
         data = message.encode("utf-8")
 
@@ -63,9 +62,8 @@ def run_udp_client(host: str, port: int, ipv6: bool, message: str) -> None:
 
 
 def parse_args():
-    ap = argparse.ArgumentParser(description="Client: TCP/UDP over IPv4/IPv6 (TCP has framing)")
+    ap = argparse.ArgumentParser(description="Client: TCP/UDP over IPv4 (TCP has framing)")
     ap.add_argument("--mode", choices=["tcp", "udp"], required=True)
-    ap.add_argument("--ipv6", action="store_true", help="Use IPv6 (AF_INET6)")
     ap.add_argument("--host", default=None)
     ap.add_argument("--port", type=int, required=True)
     ap.add_argument("--message", default="hello")
@@ -78,12 +76,12 @@ def main():
     setup_logging(args.verbose)
 
     if args.host is None:
-        args.host = default_connect_host(args.ipv6)
+        args.host = default_connect_host()
 
     if args.mode == "tcp":
-        run_tcp_client(args.host, args.port, args.ipv6, args.message)
+        run_tcp_client(args.host, args.port, args.message)
     else:
-        run_udp_client(args.host, args.port, args.ipv6, args.message)
+        run_udp_client(args.host, args.port, args.message)
 
 
 if __name__ == "__main__":
