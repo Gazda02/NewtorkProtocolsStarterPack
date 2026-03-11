@@ -105,4 +105,8 @@ def main():
 
 
 if __name__ == "__main__":
+    '''
+    python3 server.py --mode tcp --port 9000 -v
+    python3 server.py --mode udp --port 9000 -v
+    '''
     main()

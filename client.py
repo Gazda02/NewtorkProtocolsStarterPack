@@ -85,4 +85,8 @@ def main():
 
 
 if __name__ == "__main__":
+    '''
+    python3 client.py --mode tcp --port 9000 --message "hello world!" -v
+    python3 client.py --mode udp --port 9000 --message "hello world!" -v
+    '''
     main()
