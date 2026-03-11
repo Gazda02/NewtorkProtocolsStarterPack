@@ -31,39 +31,93 @@ def default_connect_host() -> str:
     return "127.0.0.1"
 
 
-def recv_exact(sock: socket.socket, n: int) -> bytes:
-    chunks = []
-    remaining = n
-    while remaining > 0:
-        part = sock.recv(remaining)
-        if not part:
-            raise ConnectionError("Connection closed while receiving")
-        chunks.append(part)
-        remaining -= len(part)
-    return b"".join(chunks)
-
-
-def tcp_send(sock: socket.socket, payload: bytes) -> None:
-    if len(payload) > TCP_MAX_FRAME:
-        raise ValueError(f"Frame too large: {len(payload)} > {TCP_MAX_FRAME}")
-    header = struct.pack(TCP_LEN_FMT, len(payload))
-    sock.sendall(header + payload)
-
-
-def tcp_recv(sock: socket.socket) -> bytes:
-    raw_len = recv_exact(sock, TCP_LEN_SIZE)
-    (n,) = struct.unpack(TCP_LEN_FMT, raw_len)
-
-    if n > TCP_MAX_FRAME:
-        raise ValueError(f"Unreasonable frame length: {n}")
-
-    return recv_exact(sock, n)
-
-
-def udp_send(sock: socket.socket, addr: tuple[str, int], data: bytes) -> None:
-    sock.sendto(data, addr)
-
-
 def udp_recv(sock: socket.socket, buf_size: int = BUF_SIZE) -> tuple[bytes, tuple[str, int]]:
     data, addr = sock.recvfrom(buf_size)
     return data, addr
+
+
+def _checksum_ones_complement(data: bytes) -> int:
+    if len(data) % 2 == 1:
+        data += b"\x00"
+
+    s = 0
+    for i in range(0, len(data), 2):
+        s += (data[i] << 8) + data[i + 1]
+        s = (s & 0xFFFF) + (s >> 16)
+
+    return (~s) & 0xFFFF
+
+
+def raw_udp_send(
+    *,
+    src_ip: str,
+    dst_ip: str,
+    src_port: int,
+    dst_port: int,
+    payload: bytes,
+    ttl: int = 64,
+    identification: int = 0,
+) -> None:
+    if len(payload) > 60_000:
+        raise ValueError("Payload too large (avoid fragmentation)")
+
+    src_ip_bytes = socket.inet_aton(src_ip)
+    dst_ip_bytes = socket.inet_aton(dst_ip)
+
+    # --- UDP ---
+    udp_len = 8 + len(payload)
+    udp_checksum = 0
+    udp_header = struct.pack("!HHHH", src_port, dst_port, udp_len, udp_checksum)
+
+    pseudo = struct.pack("!4s4sBBH", src_ip_bytes, dst_ip_bytes, 0, socket.IPPROTO_UDP, udp_len)
+    udp_checksum = _checksum_ones_complement(pseudo + udp_header + payload)
+
+    # 0 checksum in IPv4 UDP means "checksum disabled"; we still set computed value
+    udp_header = struct.pack("!HHHH", src_port, dst_port, udp_len, udp_checksum)
+
+    # --- IPv4 ---
+    version = 4
+    ihl = 5  # 20 bytes
+    ver_ihl = (version << 4) | ihl
+    tos = 0
+    total_len = 20 + udp_len
+    flags_frag = 0
+    ttl = ttl
+    proto = socket.IPPROTO_UDP
+    hdr_checksum = 0
+
+    ip_header = struct.pack(
+        "!BBHHHBBH4s4s",
+        ver_ihl,
+        tos,
+        total_len,
+        identification,
+        flags_frag,
+        ttl,
+        proto,
+        hdr_checksum,
+        src_ip_bytes,
+        dst_ip_bytes,
+    )
+    hdr_checksum = _checksum_ones_complement(ip_header)
+
+    ip_header = struct.pack(
+        "!BBHHHBBH4s4s",
+        ver_ihl,
+        tos,
+        total_len,
+        identification,
+        flags_frag,
+        ttl,
+        proto,
+        hdr_checksum,
+        src_ip_bytes,
+        dst_ip_bytes,
+    )
+
+    packet = ip_header + udp_header + payload
+
+    # Send with IP_HDRINCL (we include our own IPv4 header)
+    with socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW) as s:
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_HDRINCL, 1)
+        s.sendto(packet, (dst_ip, dst_port))
